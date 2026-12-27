@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      PASSWORD: ${PASSWORD:?}
+    expose:
+      - '8090'
+    volumes:
+      - data:/app/data
+
+volumes:
+  data:

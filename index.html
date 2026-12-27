@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Birthday calendar</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d1420);--ink:light-dark(#2b1230,#fbeef6);--soft:light-dark(#ffe3ee,#38213a);--go:light-dark(#b3125b,#ff9cc6);--on:light-dark(#fff,#2b1230)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,section{padding:28px max(5vw,16px)}
+header,section:nth-of-type(even){background:var(--soft)}
+header>*,section>*{max-width:900px;margin-inline:auto}
+h1{font-size:clamp(32px,6vw,46px);line-height:1.05;margin-block:0 6px}
+h2{font-size:24px;margin-block:0 12px}
+p{margin-block:0 12px}
+form{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:20px}
+label{display:grid;gap:4px;font-size:14px}
+input,select,button,.btn{font:inherit;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--ink) 45%,transparent);background:var(--bg);color:var(--ink)}
+button,.btn{cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.main{background:var(--go);color:var(--on);border-color:var(--go);font-weight:600}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+#name{width:220px}#day{width:76px}#year{width:120px}
+ul{list-style:none;padding:0;margin-block:0}
+li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}
+li .grow{flex:1 1 180px;overflow-wrap:anywhere}
+li small{display:block;font-size:14px;opacity:.8}
+.dot{width:20px;height:20px;border-radius:50%;flex:none}
+#msg{min-height:1.5em;margin:12px auto 0;font-weight:600}
+@media(max-width:600px){li .grow{flex-basis:calc(100% - 40px)}}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Birthday calendar</h1>
+  <p>Add people here. Linked calendars pick up changes next time they refresh.</p>
+  <form id="form">
+    <label>Name <input id="name" required maxlength="80" autocomplete="off"></label>
+    <label>Day <input id="day" type="number" min="1" max="31" required></label>
+    <label>Month <select id="month"></select></label>
+    <label>Birth year <input id="year" type="number" min="1900" placeholder="if known"></label>
+    <label>Group <select id="group"></select></label>
+    <button class="main" id="save">Add birthday</button>
+    <button type="button" id="cancel" hidden>Cancel</button>
+  </form>
+  <p id="msg" role="status"></p>
+</header>
+<section>
+  <h2>Coming up</h2>
+  <ul id="people"></ul>
+</section>
+<section>
+  <h2>Groups and calendar links</h2>
+  <p>Each group has its own link, so each can have its own colour. Anyone with a link can see the birthdays in it.</p>
+  <ul id="groups"></ul>
+  <form id="groupForm">
+    <label>New group <input id="groupName" required maxlength="80" autocomplete="off"></label>
+    <button>Add group</button>
+  </form>
+</section>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+let state, editing = null;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+const say = (text) => { $('msg').textContent = text; };
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+async function save(change, done) {
+  const { revision, groups, people } = state;
+  try {
+    const res = await fetch('/api/data', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision, groups, people, ...change }),
+    });
+    const body = await res.json();
+    if (!res.ok) { say(body.error); render(); return false; }
+    state = body;
+    render();
+    say(done);
+    return true;
+  } catch {
+    say('Could not reach the server, so nothing was saved.');
+    render();
+    return false;
+  }
+}
+
+function nextBirthday(p) {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  for (let y = today.getFullYear(); ; y++) {
+    const last = new Date(y, p.month, 0).getDate();
+    const date = new Date(y, p.month - 1, Math.min(p.day, last));
+    if (date >= today && y !== p.year) return { date, days: Math.round((date - today) / 864e5) };
+  }
+}
+
+function stopEditing() {
+  editing = null;
+  for (const id of ['name', 'day', 'year']) $(id).value = '';
+  $('save').textContent = 'Add birthday';
+  $('cancel').hidden = true;
+}
+
+function startEditing(p) {
+  editing = p.id;
+  for (const key of ['name', 'day', 'month', 'group']) $(key).value = p[key];
+  $('year').value = p.year ?? '';
+  $('save').textContent = 'Save changes';
+  $('cancel').hidden = false;
+  $('name').focus();
+}
+
+function personRow(p, next) {
+  const group = state.groups.find((g) => g.id === p.group);
+  const dot = el('span', { className: 'dot', title: group.name });
+  dot.style.background = state.colours[group.colour];
+  const when = next.days === 0 ? 'today' : next.days === 1 ? 'tomorrow' : `in ${next.days} days`;
+  const title = p.year === null ? `${p.name}'s birthday` : `${p.name} turns ${next.date.getFullYear() - p.year}`;
+  const date = next.date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+  const remove = el('button', { type: 'button', textContent: 'Remove', ariaLabel: `Remove ${p.name}` });
+  remove.onclick = () => {
+    if (!confirm(`Remove ${p.name}?`)) return;
+    if (editing === p.id) stopEditing();
+    save({ people: state.people.filter((x) => x.id !== p.id) }, `${p.name} removed.`);
+  };
+  const edit = el('button', { type: 'button', textContent: 'Edit', ariaLabel: `Edit ${p.name}` });
+  edit.onclick = () => startEditing(p);
+  return el('li', {}, dot, el('span', { className: 'grow' }, title, el('small', { textContent: `${date}, ${when} · ${group.name}` })), edit, remove);
+}
+
+function linkButtons(id) {
+  const url = `${location.origin}/feed/${state.token}/${id}.ics`;
+  const copy = el('button', { type: 'button', textContent: 'Copy link' });
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(url); say('Link copied.'); }
+    catch { prompt('Copy this link:', url); } // clipboard needs https or localhost
+  };
+  return [copy, el('a', { className: 'btn', href: url, download: `birthdays-${id}.ics`, textContent: 'Download' })];
+}
+
+function groupRow(g) {
+  const dot = el('span', { className: 'dot' });
+  dot.style.background = state.colours[g.colour];
+  const pick = el('select', { ariaLabel: `Colour for ${g.name}` }, ...Object.keys(state.colours).map((c) => el('option', { value: c, textContent: c })));
+  pick.value = g.colour;
+  pick.onchange = () => save({ groups: state.groups.map((x) => (x.id === g.id ? { ...x, colour: pick.value } : x)) }, `${g.name} is now ${pick.value}.`);
+  const count = state.people.filter((p) => p.group === g.id).length;
+  const row = el('li', {}, dot, el('span', { className: 'grow' }, g.name, el('small', { textContent: `${count} ${count === 1 ? 'person' : 'people'}` })), pick, ...linkButtons(g.id));
+  if (!count && state.groups.length > 1) {
+    const remove = el('button', { type: 'button', textContent: 'Remove', ariaLabel: `Remove group ${g.name}` });
+    remove.onclick = () => save({ groups: state.groups.filter((x) => x.id !== g.id) }, `${g.name} removed.`);
+    row.append(remove);
+  }
+  return row;
+}
+
+function render() {
+  const chosen = $('group').value;
+  $('group').replaceChildren(...state.groups.map((g) => el('option', { value: g.id, textContent: g.name })));
+  if (state.groups.some((g) => g.id === chosen)) $('group').value = chosen;
+  const rows = state.people.map((p) => ({ p, next: nextBirthday(p) })).sort((a, b) => a.next.date - b.next.date);
+  $('people').replaceChildren(...(rows.length ? rows.map((r) => personRow(r.p, r.next)) : [el('li', { textContent: 'Nobody yet. Add the first birthday above.' })]));
+  $('groups').replaceChildren(...state.groups.map(groupRow), el('li', {}, el('span', { className: 'grow' }, 'Everyone', el('small', { textContent: 'All groups in one calendar' })), ...linkButtons('all')));
+}
+
+$('month').append(...MONTHS.map((m, i) => el('option', { value: i + 1, textContent: m })));
+$('year').max = new Date().getFullYear();
+$('cancel').onclick = stopEditing;
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const person = {
+    id: editing ?? newId(),
+    name: $('name').value,
+    day: Number($('day').value),
+    month: Number($('month').value),
+    year: $('year').value ? Number($('year').value) : null,
+    group: $('group').value,
+  };
+  const people = editing ? state.people.map((p) => (p.id === editing ? person : p)) : [...state.people, person];
+  if (await save({ people }, `${person.name} saved.`)) { stopEditing(); $('name').focus(); }
+};
+$('groupForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const colours = Object.keys(state.colours);
+  const colour = colours.find((c) => !state.groups.some((g) => g.colour === c)) ?? colours[0];
+  const name = $('groupName').value;
+  if (await save({ groups: [...state.groups, { id: newId(), name, colour }] }, `${name} added.`)) $('groupName').value = '';
+};
+
+try {
+  const res = await fetch('/api/data');
+  if (!res.ok) throw new Error();
+  state = await res.json();
+  render();
+} catch {
+  say('Could not load the birthdays. Reload the page to try again.');
+}
+</script>
+</body>
+</html>
