@@ -20,7 +20,7 @@ input,select,button,.btn{font:inherit;min-height:44px;padding:8px 12px;border-ra
 button,.btn{cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
 .main{background:var(--go);color:var(--on);border-color:var(--go);font-weight:600}
 :focus-visible{outline:3px solid var(--go);outline-offset:2px}
-#name{width:220px}#day{width:76px}#year{width:120px}
+#name{width:220px}#day{width:76px}#year,#age{width:120px}
 ul{list-style:none;padding:0;margin-block:0}
 li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}
 li .grow{flex:1 1 180px;overflow-wrap:anywhere}
@@ -40,6 +40,7 @@ li small{display:block;font-size:14px;opacity:.8}
     <label>Day <input id="day" type="number" min="1" max="31" required></label>
     <label>Month <select id="month"></select></label>
     <label>Birth year <input id="year" type="number" min="1900" placeholder="if known"></label>
+    <label>Or age they turn next <input id="age" type="number" min="1" max="120"></label>
     <label>Group <select id="group"></select></label>
     <button class="main" id="save">Add birthday</button>
     <button type="button" id="cancel" hidden>Cancel</button>
@@ -105,7 +106,7 @@ function nextBirthday(p) {
 
 function stopEditing() {
   editing = null;
-  for (const id of ['name', 'day', 'year']) $(id).value = '';
+  for (const id of ['name', 'day', 'year', 'age']) $(id).value = '';
   $('save').textContent = 'Add birthday';
   $('cancel').hidden = true;
 }
@@ -114,6 +115,7 @@ function startEditing(p) {
   editing = p.id;
   for (const key of ['name', 'day', 'month', 'group']) $(key).value = p[key];
   $('year').value = p.year ?? '';
+  $('age').value = '';
   $('save').textContent = 'Save changes';
   $('cancel').hidden = false;
   $('name').focus();
@@ -175,6 +177,8 @@ function render() {
 $('month').append(...MONTHS.map((m, i) => el('option', { value: i + 1, textContent: m })));
 $('year').max = new Date().getFullYear();
 $('cancel').onclick = stopEditing;
+$('year').oninput = () => { $('age').value = ''; };
+$('age').oninput = () => { $('year').value = ''; };
 $('form').onsubmit = async (e) => {
   e.preventDefault();
   const person = {
@@ -185,8 +189,11 @@ $('form').onsubmit = async (e) => {
     year: $('year').value ? Number($('year').value) : null,
     group: $('group').value,
   };
+  // Store the birth year, so the age keeps counting up by itself.
+  const age = Number($('age').value);
+  if (age) person.year = nextBirthday(person).date.getFullYear() - age;
   const people = editing ? state.people.map((p) => (p.id === editing ? person : p)) : [...state.people, person];
-  if (await save({ people }, `${person.name} saved.`)) { stopEditing(); $('name').focus(); }
+  if (await save({ people }, age ? `${person.name} saved, born in ${person.year}.` : `${person.name} saved.`)) { stopEditing(); $('name').focus(); }
 };
 $('groupForm').onsubmit = async (e) => {
   e.preventDefault();

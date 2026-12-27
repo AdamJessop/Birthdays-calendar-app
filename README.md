@@ -48,7 +48,9 @@ drop removed people, delete that Google calendar first.
   Links cover last year to 10 years ahead and roll forward by themselves. A
   downloaded file does not.
 - 29 February birthdays show on 28 February in other years.
-- Leave the birth year blank to show "Sam's birthday" with no age.
+- Don't know the birth year? Enter the age they turn on their next birthday and
+  the app works it out. A birthday today counts as the next one.
+- Leave both blank to show "Sam's birthday" with no age.
 - Colours are included in the feed, but many calendar apps ignore them. That is
   why each group has its own link, which you can colour in the calendar app.
 - Anyone with a link can read the birthdays in it. To cancel the links, stop the
